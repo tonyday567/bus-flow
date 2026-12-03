@@ -9,7 +9,7 @@ import Circuit.Post (Post (..), PostId)
 import Circuit.Shared (Stamped (..))
 import Control.Monad (forM, forM_)
 import Data.List (sort, sortOn)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
@@ -30,7 +30,7 @@ assert :: String -> Bool -> IO ()
 assert label ok = if ok then pure () else error label
 
 mk :: Text -> Text -> PostId -> Post Text Text
-mk b f _ = Post f Nothing [] [] b
+mk b f _ = Post f [] [] b
 
 mkPosts :: IO [Stored]
 mkPosts = do
@@ -68,7 +68,7 @@ baselineFlowWitnesses = do
   assert "baseline: DONE without path is not a done claim" (not (isDoneClaim notDone))
 
   let mkStored i ts f t b = case parseTimeText ts of
-        Just ts' -> Stamped (ts', i) (Post f Nothing t [] b)
+        Just ts' -> Stamped (ts', i) (Post f t [] b)
         Nothing -> error ("bad timestamp: " <> show ts)
       posts =
         [ mkStored 0 "2026-08-05T00:00:00" "a" ["b"] "hello",
@@ -114,7 +114,7 @@ baselineFlowWitnesses = do
     _ -> False
 
   let stored i ancestors = case parseTimeText "2026-10-28T00:00:00" of
-        Just ts -> Stamped (ts, i) (Post "moka" Nothing [] ancestors "cycle fixture")
+        Just ts -> Stamped (ts, i) (Post "moka" [] ancestors "cycle fixture")
         Nothing -> error "bad thread-cycle fixture timestamp"
       cyclePosts =
         [ stored 1 [2],
@@ -278,7 +278,7 @@ flowTopic = do
   historical <- readHistorical
   assert "HISTORICAL-DECODE: all fields survive canonical decode" (map encodeRow historical == T.lines historicalFixture)
   assert "HISTORICAL-IDENTITY: real ids are preserved" (map frameId historical == [0, 1, 2, 3, 4, 5, 6, 7, 8, 101, 113, 282, 284, 285])
-  assert "HISTORICAL-CHANNEL: channels survive" (mapMaybe (channel . stamped) historical == ["flow-channel", "flow-channel", "flow-channel"])
+  assert "HISTORICAL-CHANNEL: legacy channel fields are ignored" (all (null . to . stamped) (drop 11 historical))
   assert "HISTORICAL-RECIPIENTS: multiple recipients survive" (map (length . to . stamped) historical == [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 0, 0, 0])
   assert "HISTORICAL-ANCESTRY: empty, simple, and unresolved parent ids survive" (map (thread . stamped) historical == [[], [0], [], [2], [3], [4], [4], [5], [7], [91], [91], [], [], [284]])
   let historicalThreads = slicePosts ByThread historical
@@ -420,20 +420,20 @@ historicalFixture = T.unlines (map encodeRow expectedHistorical)
 
 expectedHistorical :: [Stored]
 expectedHistorical =
-  [ Stamped (time "2026-11-12T04:03:38", 0) (Post "seat-a" Nothing ["seat-b"] [] "ordinary historical note"),
-    Stamped (time "2026-11-12T04:05:20", 1) (Post "seat-b" Nothing ["seat-a"] [0] "standing by"),
-    Stamped (time "2026-11-12T04:09:45", 2) (Post "seat-a" Nothing ["seat-b"] [] "decided to keep the flow boundary"),
-    Stamped (time "2026-11-12T04:14:30", 3) (Post "seat-b" Nothing ["seat-a"] [2] "ack"),
-    Stamped (time "2026-11-12T04:32:21", 4) (Post "seat-c" Nothing ["seat-b"] [3] "DONE: src/Bus/Flow.hs"),
-    Stamped (time "2026-11-12T04:35:07", 5) (Post "seat-c" Nothing ["seat-b"] [4] "ordinary reply"),
-    Stamped (time "2026-11-12T04:37:20", 6) (Post "seat-b" Nothing ["seat-c"] [4] "🟢 extraction complete"),
-    Stamped (time "2026-11-12T04:40:18", 7) (Post "seat-b" Nothing ["seat-c"] [5] "waiting on the next task"),
-    Stamped (time "2026-11-12T04:44:54", 8) (Post "seat-c" Nothing ["seat-b"] [7] "fixed the historical decoder"),
-    Stamped (time "2026-11-12T06:53:39", 101) (Post "seat-d" Nothing ["seat-b", "seat-e"] [91] "ordinary multi-recipient note"),
-    Stamped (time "2026-11-12T06:57:10", 113) (Post "seat-d" Nothing ["seat-c", "seat-b", "seat-e"] [91] "🟢 multi-recipient delivery"),
-    Stamped (time "2026-11-14T01:35:21", 282) (Post "channel-a" (Just "flow-channel") [] [] "ping"),
-    Stamped (time "2026-11-14T01:36:32", 284) (Post "channel-b" (Just "flow-channel") [] [] "channel ordinary note"),
-    Stamped (time "2026-11-14T01:36:32", 285) (Post "channel-a" (Just "flow-channel") [] [284] "DONE: fixtures/historical.jsonl")
+  [ Stamped (time "2026-11-12T04:03:38", 0) (Post "seat-a" ["seat-b"] [] "ordinary historical note"),
+    Stamped (time "2026-11-12T04:05:20", 1) (Post "seat-b" ["seat-a"] [0] "standing by"),
+    Stamped (time "2026-11-12T04:09:45", 2) (Post "seat-a" ["seat-b"] [] "decided to keep the flow boundary"),
+    Stamped (time "2026-11-12T04:14:30", 3) (Post "seat-b" ["seat-a"] [2] "ack"),
+    Stamped (time "2026-11-12T04:32:21", 4) (Post "seat-c" ["seat-b"] [3] "DONE: src/Bus/Flow.hs"),
+    Stamped (time "2026-11-12T04:35:07", 5) (Post "seat-c" ["seat-b"] [4] "ordinary reply"),
+    Stamped (time "2026-11-12T04:37:20", 6) (Post "seat-b" ["seat-c"] [4] "🟢 extraction complete"),
+    Stamped (time "2026-11-12T04:40:18", 7) (Post "seat-b" ["seat-c"] [5] "waiting on the next task"),
+    Stamped (time "2026-11-12T04:44:54", 8) (Post "seat-c" ["seat-b"] [7] "fixed the historical decoder"),
+    Stamped (time "2026-11-12T06:53:39", 101) (Post "seat-d" ["seat-b", "seat-e"] [91] "ordinary multi-recipient note"),
+    Stamped (time "2026-11-12T06:57:10", 113) (Post "seat-d" ["seat-c", "seat-b", "seat-e"] [91] "🟢 multi-recipient delivery"),
+    Stamped (time "2026-11-14T01:35:21", 282) (Post "channel-a" [] [] "ping"),
+    Stamped (time "2026-11-14T01:36:32", 284) (Post "channel-b" [] [] "channel ordinary note"),
+    Stamped (time "2026-11-14T01:36:32", 285) (Post "channel-a" [] [284] "DONE: fixtures/historical.jsonl")
   ]
   where
     time t = fromMaybe (error ("bad historical fixture time: " <> T.unpack t)) (parseTimeText t)
